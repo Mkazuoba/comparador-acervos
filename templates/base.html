@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}Comparador de Acervos{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<nav class="navbar">
+  <div class="nav-inner">
+    <a href="/" class="nav-logo">📚 Comparador de Acervos</a>
+    <div class="nav-links">
+      <a href="/comparador" class="nav-link {% if request.path == '/comparador' %}active{% endif %}">Comparar Acervos</a>
+      <a href="/busca" class="nav-link {% if request.path == '/busca' %}active{% endif %}">Busca por Similaridade</a>
+    </div>
+  </div>
+</nav>
+<main class="main">
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

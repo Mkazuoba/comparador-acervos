@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Início — Comparador de Acervos{% endblock %}
+{% block content %}
+<div class="hero">
+  <h1>Comparador de Acervos</h1>
+  <p>Ferramentas para encontrar títulos em comum e buscar registros por similaridade em planilhas de acervos.</p>
+  <div class="hero-cards">
+    <a href="/comparador" class="hero-card">
+      <div class="hero-card-icon">🔍</div>
+      <h2>Comparar Acervos</h2>
+      <p>Compare duas planilhas e encontre títulos em comum, mesmo com diferenças de escrita ou cadastro.</p>
+      <span class="hero-card-btn">Acessar →</span>
+    </a>
+    <a href="/busca" class="hero-card">
+      <div class="hero-card-icon">🔎</div>
+      <h2>Busca por Similaridade</h2>
+      <p>Busque em qualquer coluna de uma planilha e encontre registros parecidos com o termo digitado.</p>
+      <span class="hero-card-btn">Acessar →</span>
+    </a>
+  </div>
+</div>
+{% endblock %}

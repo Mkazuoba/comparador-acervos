@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}Busca por Similaridade{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>🔎 Busca por Similaridade</h1>
+  <p>Importe uma planilha, escolha a coluna e encontre registros parecidos com o termo digitado.</p>
+</div>
+
+<div class="card">
+  <div class="dropzone" id="dropzone" onclick="document.getElementById('file-input').click()">
+    <div class="dz-icon">📊</div>
+    <div class="dz-text">Clique ou arraste o arquivo aqui</div>
+    <div class="dz-hint">.xlsx ou .xls</div>
+    <div class="dz-fname" id="fname"></div>
+  </div>
+  <input type="file" id="file-input" accept=".xlsx,.xls" style="display:none" onchange="loadFile(this)">
+
+  <div class="col-group" id="controls" style="display:none">
+    <div class="ctrl-row">
+      <div>
+        <label>Aba</label>
+        <select id="sheet-sel" onchange="loadSheet()"></select>
+      </div>
+      <div>
+        <label>Coluna para buscar</label>
+        <select id="col-sel" onchange="updateInfo()"></select>
+      </div>
+    </div>
+  </div>
+  <div class="info-line" id="info-line"></div>
+
+  <div id="search-wrap" style="display:none">
+    <div class="thresh-row">
+      <label>Similaridade mínima:</label>
+      <input type="range" id="thresh" min="30" max="100" value="60" step="5"
+        oninput="document.getElementById('thresh-val').textContent=this.value+'%'">
+      <span class="thresh-val" id="thresh-val">60%</span>
+    </div>
+    <div class="search-bar">
+      <div class="search-input-wrap">
+        <input type="text" id="query" placeholder="Digite o termo que deseja buscar..."
+          onkeydown="if(event.key==='Enter')doSearch()">
+        <button class="clear-btn" onclick="clearAll()">×</button>
+      </div>
+      <button class="search-btn" onclick="doSearch()">Buscar</button>
+    </div>
+  </div>
+</div>
+
+<div id="results-wrap" style="display:none">
+  <div class="result-header">
+    <h2 id="res-title">Resultados</h2>
+    <button class="export-btn" onclick="exportSearch()">⬇ Exportar .xlsx</button>
+  </div>
+  <div class="table-wrap">
+    <table class="sr-table">
+      <thead>
+        <tr>
+          <th style="width:44px">#</th>
+          <th style="width:60px">Linha</th>
+          <th id="col-header">Valor</th>
+          <th style="width:240px">Similaridade</th>
+          <th style="width:130px">Proximidade</th>
+        </tr>
+      </thead>
+      <tbody id="res-body"></tbody>
+    </table>
+    <div id="res-empty" style="display:none" class="empty">Nenhum resultado encontrado com essa similaridade mínima.</div>
+  </div>
+</div>
+
+<script>
+var sheetData = {}, sheetNames = [], lastResults = [], lastFile = null;
+
+function loadFile(input) {
+  var file = input.files[0]; if (!file) return;
+  lastFile = file;
+  document.getElementById('fname').textContent = '✅ ' + file.name;
+  document.getElementById('fname').style.display = 'block';
+  document.getElementById('dropzone').classList.add('ok');
+
+  var fd = new FormData();
+  fd.append('file', file);
+  fetch('/api/preview', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(data => {
+      if (data.error) { alert(data.error); return; }
+      sheetData = data.data;
+      sheetNames = data.sheets;
+      var sel = document.getElementById('sheet-sel');
+      sel.innerHTML = data.sheets.map(s => '<option>' + s + '</option>').join('');
+      document.getElementById('controls').style.display = 'flex';
+      document.getElementById('search-wrap').style.display = 'block';
+      loadSheet();
+    });
+}
+
+function loadSheet() {
+  var sn = document.getElementById('sheet-sel').value;
+  var info = sheetData[sn];
+  if (!info) return;
+  var sel = document.getElementById('col-sel');
+  sel.innerHTML = info.columns.map(c => '<option value="' + c + '">' + c + '</option>').join('');
+  updateInfo();
+  clearAll();
+}
+
+function updateInfo() {
+  var sn = document.getElementById('sheet-sel').value;
+  var col = document.getElementById('col-sel').value;
+  var info = sheetData[sn];
+  document.getElementById('col-header').textContent = col;
+  document.getElementById('info-line').textContent =
+    info.total.toLocaleString('pt-BR') + ' registros · coluna "' + col + '"';
+}
+
+function doSearch() {
+  var query = document.getElementById('query').value.trim();
+  var col = document.getElementById('col-sel').value;
+  var sn = document.getElementById('sheet-sel').value;
+  var thresh = document.getElementById('thresh').value;
+  if (!query || !lastFile) return;
+
+  var fd = new FormData();
+  fd.append('file', lastFile);
+  fd.append('sheet', sn);
+  fd.append('col', col);
+  fd.append('query', query);
+  fd.append('thresh', thresh);
+
+  fetch('/api/search', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(data => {
+      if (data.error) { alert(data.error); return; }
+      lastResults = data.results;
+      document.getElementById('res-title').textContent =
+        data.total.toLocaleString('pt-BR') + ' resultado' + (data.total !== 1 ? 's' : '') + ' para "' + query + '"';
+      document.getElementById('results-wrap').style.display = 'block';
+      document.getElementById('res-empty').style.display = data.results.length === 0 ? 'block' : 'none';
+
+      function simClass(s) { return s >= 85 ? 's-ok' : s >= 65 ? 's-rev' : 's-low'; }
+      function simColor(s) { return s >= 85 ? '#16a34a' : s >= 65 ? '#d97706' : '#9ca3af'; }
+      function badgeClass(lbl) {
+        if (lbl === 'Exato') return 'b-exact';
+        if (lbl === 'Muito próximo') return 'b-high';
+        if (lbl === 'Próximo') return 'b-mid';
+        return 'b-low';
+      }
+
+      document.getElementById('res-body').innerHTML = data.results.map(function(r, i) {
+        return '<tr>' +
+          '<td style="color:#ccc;font-size:12px">' + (i+1) + '</td>' +
+          '<td style="color:#ccc;font-size:12px;font-family:monospace">' + r.line + '</td>' +
+          '<td style="font-weight:500">' + r.value + '</td>' +
+          '<td><div class="sim-wrap"><span style="font-size:14px;font-weight:700;min-width:44px;color:' + simColor(r.score) + '">' + r.score + '%</span>' +
+            '<div class="sim-bar"><div class="sim-fill ' + simClass(r.score) + '" style="width:' + r.score + '%"></div></div></div></td>' +
+          '<td><span class="badge ' + badgeClass(r.label) + '">' + r.label + '</span></td>' +
+        '</tr>';
+      }).join('');
+    });
+}
+
+function clearAll() {
+  document.getElementById('query').value = '';
+  document.getElementById('results-wrap').style.display = 'none';
+  lastResults = [];
+}
+
+function exportSearch() {
+  if (!lastResults.length || !lastFile) return;
+  var fd = new FormData();
+  fd.append('results', JSON.stringify(lastResults));
+  fd.append('col', document.getElementById('col-sel').value);
+  fd.append('query', document.getElementById('query').value);
+  fetch('/api/export_search', { method: 'POST', body: fd })
+    .then(r => r.blob())
+    .then(blob => {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'busca_similaridade.xlsx';
+      a.click();
+    });
+}
+
+var dz = document.getElementById('dropzone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('drag');
+  var f = e.dataTransfer.files[0]; if (!f) return;
+  var inp = document.getElementById('file-input');
+  var dt = new DataTransfer(); dt.items.add(f); inp.files = dt.files;
+  loadFile(inp);
+});
+</script>
+{% endblock %}

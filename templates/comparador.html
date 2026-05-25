@@ -1,0 +1,474 @@
+{% extends "base.html" %}
+{% block title %}Comparar Acervos{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Comparar Acervos</h1>
+  <p>Encontre títulos em comum entre dois acervos, mesmo com diferenças de escrita ou cadastro.</p>
+</div>
+
+<div class="upload-grid">
+  <div class="card" id="card-a">
+    <div class="card-label">Acervo A</div>
+    <div class="card-name" id="name-a">—</div>
+    <div class="dropzone" id="drop-a" onclick="document.getElementById('inp-a').click()">
+      <div class="dz-icon">📊</div>
+      <div class="dz-text">Clique ou arraste o arquivo</div>
+      <div class="dz-hint">.xlsx ou .xls</div>
+      <div class="dz-fname" id="fn-a"></div>
+    </div>
+    <input type="file" id="inp-a" accept=".xlsx,.xls" style="display:none" onchange="loadFile('a',this)">
+    <div class="col-group" id="cols-a" style="display:none">
+      <label>Aba</label>
+      <select id="sheet-a" onchange="updateCols('a')"></select>
+      <label>Coluna de título</label>
+      <select id="col-t-a" onchange="updatePreview('a')"></select>
+      <label>Coluna de autor</label>
+      <select id="col-au-a" onchange="updatePreview('a')"></select>
+    </div>
+    <div class="preview-wrap" id="preview-a" style="display:none">
+      <div class="preview-label">Pré-visualização</div>
+      <table class="preview-table">
+        <thead><tr><th>Título</th><th>Autor</th></tr></thead>
+        <tbody id="preview-body-a"></tbody>
+      </table>
+    </div>
+    <div class="info-line" id="info-a"></div>
+  </div>
+
+  <div class="card" id="card-b">
+    <div class="card-label">Acervo B</div>
+    <div class="card-name" id="name-b">—</div>
+    <div class="dropzone" id="drop-b" onclick="document.getElementById('inp-b').click()">
+      <div class="dz-icon">📊</div>
+      <div class="dz-text">Clique ou arraste o arquivo</div>
+      <div class="dz-hint">.xlsx ou .xls</div>
+      <div class="dz-fname" id="fn-b"></div>
+    </div>
+    <input type="file" id="inp-b" accept=".xlsx,.xls" style="display:none" onchange="loadFile('b',this)">
+    <div class="col-group" id="cols-b" style="display:none">
+      <label>Aba</label>
+      <select id="sheet-b" onchange="updateCols('b')"></select>
+      <label>Coluna de título</label>
+      <select id="col-t-b" onchange="updatePreview('b')"></select>
+      <label>Coluna de autor</label>
+      <select id="col-au-b" onchange="updatePreview('b')"></select>
+    </div>
+    <div class="preview-wrap" id="preview-b" style="display:none">
+      <div class="preview-label">Pré-visualização</div>
+      <table class="preview-table">
+        <thead><tr><th>Título</th><th>Autor</th></tr></thead>
+        <tbody id="preview-body-b"></tbody>
+      </table>
+    </div>
+    <div class="info-line" id="info-b"></div>
+  </div>
+</div>
+
+<button class="run-btn" id="run-btn" onclick="runComparison()" disabled>🔍 Iniciar Comparação</button>
+<div id="loading" style="display:none" class="loading">
+  <div class="spinner"></div>
+  <span id="loading-txt">Processando...</span>
+</div>
+
+<div id="results-sec" style="display:none">
+  <div class="stats-bar">
+    <div class="stat"><div class="stat-lbl" id="lbl-a">Acervo A</div><div class="stat-val" id="st-a">—</div></div>
+    <div class="stat"><div class="stat-lbl" id="lbl-b">Acervo B</div><div class="stat-val" id="st-b">—</div></div>
+    <div class="stat"><div class="stat-lbl">✅ Confirmados</div><div class="stat-val" id="st-ok">—</div></div>
+    <div class="stat"><div class="stat-lbl">⚠️ Revisar</div><div class="stat-val" id="st-rev">—</div></div>
+  </div>
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('matches',this)">Correspondências</button>
+    <button class="tab" onclick="switchTab('alerts',this)">Alertas <span id="ac-count"></span></button>
+  </div>
+  <div id="tab-matches">
+    <div class="result-header">
+      <h2 id="match-title">Resultados</h2>
+      <button class="export-btn" onclick="exportResults()">⬇ Exportar .xlsx</button>
+    </div>
+    <div class="filter-row">
+      <input type="text" id="ftxt" placeholder="Filtrar por título ou autor..." oninput="renderMatches()">
+      <select id="fcat" onchange="renderMatches()">
+        <option value="">Todos</option>
+        <option value="confirmed">✅ Confirmados</option>
+        <option value="review">⚠️ Revisar</option>
+      </select>
+    </div>
+    <div class="table-header-row">
+      <div class="th-num">#</div>
+      <div class="th-obra" id="th-a">Obra A</div>
+      <div class="th-obra" id="th-b">Obra B</div>
+      <div class="th-compat">Confiança</div>
+      <div class="th-status">Status</div>
+    </div>
+    <div id="result-list"></div>
+    <div id="empty-msg" style="display:none" class="empty">Nenhum resultado com os filtros aplicados.</div>
+  </div>
+  <div id="tab-alerts" style="display:none">
+    <div class="alerts-hint">Casos que merecem atenção antes de usar os resultados.</div>
+    <div id="alerts-body"></div>
+  </div>
+</div>
+
+<script>
+var G = { a: null, b: null, results: [], alerts: {}, nA: 'Acervo A', nB: 'Acervo B' };
+
+function fname(f) { return f.replace(/\.[^/.]+$/, ''); }
+
+function el(id) { return document.getElementById(id); }
+
+function updLabels() {
+  el('name-a').textContent = G.nA;
+  el('name-b').textContent = G.nB;
+  el('lbl-a').textContent = G.nA;
+  el('lbl-b').textContent = G.nB;
+  el('th-a').textContent = 'Obra — ' + G.nA;
+  el('th-b').textContent = 'Obra — ' + G.nB;
+}
+
+function loadFile(side, input) {
+  var file = input.files[0];
+  if (!file) return;
+
+  if (side === 'a') { G.nA = fname(file.name); } else { G.nB = fname(file.name); }
+  updLabels();
+
+  el('fn-' + side).textContent = '✅ ' + file.name;
+  el('fn-' + side).style.display = 'block';
+  el('drop-' + side).classList.add('ok');
+  el('info-' + side).textContent = 'Carregando...';
+
+  var fd = new FormData();
+  fd.append('file', file);
+
+  fetch('/api/preview', { method: 'POST', body: fd })
+    .then(function(response) {
+      if (!response.ok) {
+        throw new Error('Servidor retornou erro ' + response.status);
+      }
+      return response.json();
+    })
+    .then(function(data) {
+      if (data.error) {
+        el('info-' + side).textContent = 'Erro: ' + data.error;
+        alert('Erro ao ler arquivo: ' + data.error);
+        return;
+      }
+
+      G[side] = { sheets: data.data, sheetNames: data.sheets, file: file };
+
+      var sheetSel = el('sheet-' + side);
+      sheetSel.innerHTML = '';
+      for (var i = 0; i < data.sheets.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = data.sheets[i];
+        opt.textContent = data.sheets[i];
+        sheetSel.appendChild(opt);
+      }
+
+      el('cols-' + side).style.display = 'flex';
+      updateCols(side);
+    })
+    .catch(function(err) {
+      el('info-' + side).textContent = 'Erro ao carregar.';
+      alert('Erro: ' + err.message);
+      console.error(err);
+    });
+}
+
+function updateCols(side) {
+  if (!G[side] || !G[side].sheets) return;
+  var sn = el('sheet-' + side).value;
+  var info = G[side].sheets[sn];
+  if (!info) return;
+
+  var cols = info.columns;
+  var tSel = el('col-t-' + side);
+  var aSel = el('col-au-' + side);
+  tSel.innerHTML = '';
+  aSel.innerHTML = '';
+
+  for (var i = 0; i < cols.length; i++) {
+    var c = cols[i];
+    var opt1 = document.createElement('option');
+    opt1.value = c; opt1.textContent = c;
+    if (/tit|nome|title/i.test(c)) opt1.selected = true;
+    tSel.appendChild(opt1);
+
+    var opt2 = document.createElement('option');
+    opt2.value = c; opt2.textContent = c;
+    if (/autor|author/i.test(c)) opt2.selected = true;
+    aSel.appendChild(opt2);
+  }
+
+  el('info-' + side).textContent = info.total.toLocaleString('pt-BR') + ' registros';
+  updatePreview(side);
+  checkReady();
+}
+
+function updatePreview(side) {
+  if (!G[side] || !G[side].sheets) return;
+  var sn = el('sheet-' + side).value;
+  var info = G[side].sheets[sn];
+  if (!info) return;
+
+  var cT = el('col-t-' + side).value;
+  var cA = el('col-au-' + side).value;
+  var cols = info.columns;
+  var iT = cols.indexOf(cT);
+  var iA = cols.indexOf(cA);
+  var tbody = el('preview-body-' + side);
+  tbody.innerHTML = '';
+
+  for (var i = 0; i < info.preview.length; i++) {
+    var row = info.preview[i];
+    var t = (row[iT] || '—').toString().substring(0, 35);
+    var a = (row[iA] || '—').toString().substring(0, 30);
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + t + '</td><td>' + a + '</td>';
+    tbody.appendChild(tr);
+  }
+  el('preview-' + side).style.display = 'block';
+}
+
+function checkReady() {
+  var ok = G.a && G.a.file && G.b && G.b.file;
+  el('run-btn').disabled = !ok;
+}
+
+function runComparison() {
+  if (!G.a || !G.b) return;
+  var fd = new FormData();
+  fd.append('file_a', G.a.file);
+  fd.append('file_b', G.b.file);
+  fd.append('sheet_a', el('sheet-a').value);
+  fd.append('col_t_a', el('col-t-a').value);
+  fd.append('col_au_a', el('col-au-a').value);
+  fd.append('sheet_b', el('sheet-b').value);
+  fd.append('col_t_b', el('col-t-b').value);
+  fd.append('col_au_b', el('col-au-b').value);
+
+  el('results-sec').style.display = 'none';
+  el('loading').style.display = 'flex';
+  el('run-btn').disabled = true;
+  el('loading-txt').textContent = 'Processando no servidor...';
+
+  fetch('/api/compare', { method: 'POST', body: fd })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (data.error) { alert('Erro: ' + data.error); el('loading').style.display = 'none'; el('run-btn').disabled = false; return; }
+      G.results = data.results;
+      G.alerts = data.alerts;
+      var s = data.stats;
+      el('st-a').textContent = s.total_a.toLocaleString('pt-BR');
+      el('st-b').textContent = s.total_b.toLocaleString('pt-BR');
+      el('st-ok').textContent = s.confirmed.toLocaleString('pt-BR');
+      el('st-rev').textContent = s.review.toLocaleString('pt-BR');
+      el('match-title').textContent = data.results.length + ' resultado' + (data.results.length !== 1 ? 's' : '');
+      el('ac-count').textContent = s.total_alerts > 0 ? '(' + s.total_alerts + ')' : '';
+      el('loading').style.display = 'none';
+      el('results-sec').style.display = 'block';
+      el('run-btn').disabled = false;
+      updLabels();
+      renderMatches();
+      renderAlerts();
+    })
+    .catch(function(e) { alert('Erro: ' + e.message); el('loading').style.display = 'none'; el('run-btn').disabled = false; });
+}
+
+function norm(s) {
+  if (!s) return '';
+  return s.toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w\s]/g,' ').replace(/\s+/g,' ').trim();
+}
+
+function cf(c) { return c >= 85 ? 'cf-ok' : c >= 65 ? 'cf-rev' : 'cf-low'; }
+function simColor(c) { return c >= 85 ? '#16a34a' : c >= 65 ? '#d97706' : '#9ca3af'; }
+
+function toggleRow(i) { el('item-' + i).classList.toggle('expanded'); }
+
+function renderMatches() {
+  var filter = norm(el('ftxt').value);
+  var fcat = el('fcat').value;
+  var rows = G.results;
+
+  if (filter) {
+    rows = rows.filter(function(r) {
+      return norm(r.tA).indexOf(filter) >= 0 || norm(r.auA).indexOf(filter) >= 0 ||
+             norm(r.tB).indexOf(filter) >= 0 || norm(r.auB).indexOf(filter) >= 0;
+    });
+  }
+  if (fcat) { rows = rows.filter(function(r) { return r.cat === fcat; }); }
+
+  var nA = G.nA, nB = G.nB;
+  el('empty-msg').style.display = rows.length === 0 ? 'block' : 'none';
+
+  var html = '';
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var cb = r.cat === 'confirmed'
+      ? '<span class="badge b-ok">✅ Confirmado</span>'
+      : '<span class="badge b-rev">⚠️ Revisar</span>';
+
+    var ex = '';
+    if (r.flags.indexOf('contained') >= 0) ex += '<span class="badge b-gray sm">título contido</span> ';
+    if (r.flags.indexOf('author_in_title') >= 0) ex += '<span class="badge b-info sm">autor no título</span> ';
+    if (r.flags.indexOf('initial_match') >= 0) ex += '<span class="badge b-gray sm">autor abreviado</span> ';
+    if (r.flags.indexOf('revisar_autor') >= 0) ex += '<span class="badge b-warn sm">revisar autor</span>';
+
+    var totalB = 0;
+    for (var g = 0; g < r.bGroups.length; g++) totalB += r.bGroups[g].length;
+    totalB += r.suspM.length;
+    var multiB = r.bGroups.length > 1 || r.suspM.length > 0;
+
+    var dnA = r.countA > 1
+      ? '<div class="obra-note ' + (r.multiA ? 'note-diff' : 'note-same') + '">' + nA + ': ' + r.countA + 'x — ' + (r.multiA ? 'autores diferentes' : 'mesmo autor') + '</div>'
+      : '';
+    var dnB = totalB > 1
+      ? '<div class="obra-note ' + (multiB ? 'note-diff' : 'note-same') + '">' + nB + ': ' + totalB + 'x' + (multiB ? ' — variações diferentes' : '') + '</div>'
+      : '';
+
+    // Painel A
+    var rA = '';
+    for (var d = 0; d < r.dupAE.length; d++) {
+      var e = r.dupAE[d];
+      rA += '<div class="panel-row"><div class="pr-lbl">Linha ' + e.line + '</div><div class="pr-val">' + e.title + '</div><div class="pr-sub">' + e.author + '</div></div>';
+    }
+    var panA = '<div class="panel"><div class="panel-lbl">ORIGEM: ' + nA + '</div>' + rA + '</div>';
+
+    // Painel B
+    var allB = [];
+    for (var g = 0; g < r.bGroups.length; g++) {
+      for (var k = 0; k < r.bGroups[g].length; k++) {
+        var e2 = r.bGroups[g][k];
+        allB.push({ title: e2.tB, author: e2.auB, line: e2.line, compat: e2.compat, ts: e2.ts, as: e2.as, suspect: false });
+      }
+    }
+    for (var m = 0; m < r.suspM.length; m++) {
+      var sm = r.suspM[m];
+      allB.push({ title: sm.tB, author: sm.auB, line: sm.line, compat: sm.ts, ts: sm.ts, as: 0, suspect: true });
+    }
+    allB.sort(function(a, b) { return (a.suspect ? 1 : 0) - (b.suspect ? 1 : 0) || b.compat - a.compat; });
+
+    var occRows = '';
+    for (var o = 0; o < allB.length; o++) {
+      var oe = allB[o];
+      if (oe.suspect) {
+        occRows += '<tr class="susp"><td class="occ-ln">' + oe.line + '</td><td><strong>' + oe.title + '</strong></td><td class="occ-auth">' + oe.author + '</td><td><span class="badge b-warn sm">⚠️ revisar autor</span></td></tr>';
+      } else {
+        var col = simColor(oe.compat);
+        occRows += '<tr><td class="occ-ln">' + oe.line + '</td><td><strong>' + oe.title + '</strong></td><td class="occ-auth">' + oe.author + '</td><td><div class="occ-compat" style="color:' + col + '">' + oe.compat + '%</div><div class="occ-sub">t:' + oe.ts + '% a:' + oe.as + '%</div></td></tr>';
+      }
+    }
+    var panB = '<div class="panel"><div class="panel-lbl">ORIGEM: ' + nB + (allB.length > 1 ? ' — ' + allB.length + ' ocorrência' + (allB.length !== 1 ? 's' : '') : '') + '</div><table class="occ-table"><thead><tr><th>Linha</th><th>Título</th><th>Autor</th><th>Confiança</th></tr></thead><tbody>' + occRows + '</tbody></table></div>';
+    var metrics = '<div class="metrics-bar" style="grid-column:span 2">Métricas: Título ' + r.ts + '% | Autor ' + r.as + '% | Confiança ' + r.compat + '%' + (r.flags.length ? ' | ' + r.flags.join(', ') : '') + '</div>';
+
+    html += '<div class="result-item" id="item-' + i + '">' +
+      '<div class="mri" onclick="toggleRow(' + i + ')">' +
+        '<div class="ri-num">' + (i + 1) + '</div>' +
+        '<div class="ri-obra"><div class="obra-title">' + r.tA + '</div><div class="obra-author">' + r.auA + '</div>' + dnA + '</div>' +
+        '<div class="ri-obra"><div class="obra-title">' + r.tB + '</div><div class="obra-author">' + r.auB + '</div>' + dnB + '</div>' +
+        '<div class="ri-compat"><div class="compat-num">' + r.compat + '%</div><div class="compat-bar"><div class="compat-fill ' + cf(r.compat) + '" style="width:' + r.compat + '%"></div></div></div>' +
+        '<div class="ri-status">' + cb + (ex ? '<div class="badge-row">' + ex + '</div>' : '') + '<span class="chevron">▾</span></div>' +
+      '</div>' +
+      '<div class="detail-content"><div class="panels">' + panA + panB + metrics + '</div></div>' +
+    '</div>';
+  }
+  el('result-list').innerHTML = html;
+}
+
+function renderAlerts() {
+  var body = el('alerts-body');
+  var ag = G.alerts, nA = G.nA, nB = G.nB, html = '';
+
+  var alertTypes = [
+    { key: 'contained', icon: '📎', label: 'Título contido em outro' },
+    { key: 'author_in_title', icon: '🏷️', label: 'Autor aparece no título' },
+    { key: 'initial_match', icon: '✏️', label: 'Autor com nome abreviado' },
+    { key: 'revisar_autor', icon: '🔍', label: 'Revisar autor' }
+  ];
+  for (var i = 0; i < alertTypes.length; i++) {
+    var at = alertTypes[i];
+    var list = ag[at.key] || [];
+    if (!list.length) continue;
+    html += '<div class="ag"><div class="agt">' + at.icon + ' ' + at.label + ' (' + list.length + ')</div>';
+    for (var j = 0; j < list.length; j++) {
+      var r = list[j];
+      html += '<div class="ac rev"><div class="at">' + r.tA + ' <span style="color:#ccc">vs</span> ' + r.tB + '</div><div class="as">' + nA + ': ' + r.auA + ' / ' + nB + ': ' + r.auB + '</div></div>';
+    }
+    html += '</div>';
+  }
+
+  var dupTypes = [
+    { key: 'dua_a', icon: '⚠️', label: 'Duplicatas com autores diferentes', side: nA },
+    { key: 'dua_b', icon: '⚠️', label: 'Duplicatas com autores diferentes', side: nB },
+    { key: 'dus_a', icon: '📋', label: 'Duplicatas mesmo autor', side: nA },
+    { key: 'dus_b', icon: '📋', label: 'Duplicatas mesmo autor', side: nB }
+  ];
+  for (var i = 0; i < dupTypes.length; i++) {
+    var dt = dupTypes[i];
+    var list = ag[dt.key] || [];
+    if (!list.length) continue;
+    html += '<div class="ag"><div class="agt">' + dt.icon + ' ' + dt.label + ' — ' + dt.side + ' (' + list.length + ')</div>';
+    for (var j = 0; j < list.length; j++) {
+      var info = list[j];
+      var rows = '';
+      for (var k = 0; k < info.entries.length; k++) {
+        var e = info.entries[k];
+        rows += '<tr><td class="occ-ln">' + e.line + '</td><td>' + e.title + '</td><td class="occ-auth">' + e.author + '</td></tr>';
+      }
+      html += '<div class="ac ' + (dt.key.indexOf('dua') >= 0 ? 'warn' : 'info') + '"><div class="at">"' + info.title + '" — ' + info.entries.length + 'x em ' + dt.side + '</div><table class="occ-table" style="margin-top:8px"><thead><tr><th>Linha</th><th>Título</th><th>Autor</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    }
+    html += '</div>';
+  }
+
+  body.innerHTML = html || '<div class="empty">Nenhum alerta encontrado.</div>';
+}
+
+function switchTab(tab, btn) {
+  var tabs = document.querySelectorAll('.tab');
+  for (var i = 0; i < tabs.length; i++) tabs[i].classList.remove('active');
+  btn.classList.add('active');
+  el('tab-matches').style.display = tab === 'matches' ? 'block' : 'none';
+  el('tab-alerts').style.display = tab === 'alerts' ? 'block' : 'none';
+}
+
+function exportResults() {
+  var fd = new FormData();
+  fd.append('results', JSON.stringify(G.results));
+  fd.append('alerts', JSON.stringify(G.alerts));
+  fd.append('name_a', G.nA);
+  fd.append('name_b', G.nB);
+  fetch('/api/export', { method: 'POST', body: fd })
+    .then(function(r) { return r.blob(); })
+    .then(function(blob) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'comparacao_acervos.xlsx';
+      a.click();
+    });
+}
+
+// Drag and drop
+(function() {
+  var sides = ['a', 'b'];
+  for (var s = 0; s < sides.length; s++) {
+    (function(side) {
+      var dz = el('drop-' + side);
+      dz.addEventListener('dragover', function(e) { e.preventDefault(); dz.classList.add('drag'); });
+      dz.addEventListener('dragleave', function() { dz.classList.remove('drag'); });
+      dz.addEventListener('drop', function(e) {
+        e.preventDefault();
+        dz.classList.remove('drag');
+        var f = e.dataTransfer.files[0];
+        if (!f) return;
+        var inp = el('inp-' + side);
+        var dt = new DataTransfer();
+        dt.items.add(f);
+        inp.files = dt.files;
+        loadFile(side, inp);
+      });
+    })(sides[s]);
+  }
+})();
+</script>
+{% endblock %}
